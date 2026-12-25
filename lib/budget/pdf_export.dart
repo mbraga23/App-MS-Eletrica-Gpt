@@ -85,7 +85,7 @@ Future<Uint8List> buildQuotePdf(
         ],
       ),
     ),
-    cell(numberPt(line.quantity), right: true),
+    cell(quantityPt(line.quantity), right: true),
     cell(line.unit),
     cell(line.price == 0 ? 'A definir' : numberPt(line.price), right: true),
     cell(
@@ -266,27 +266,21 @@ Future<Uint8List> buildQuotePdf(
           pw.Padding(
             padding: const pw.EdgeInsets.only(bottom: 8),
             child: pw.Text(
-              'ATENÇÃO: ${quote.pending} item(ns) com quantidade, preço ou metragem pendente. '
+              'ATENÇÃO: ${quote.pending} item(ns) com preço pendente. '
               'Revisar pendências antes de fechar o orçamento.',
               style: pw.TextStyle(fontSize: 9, color: PdfColors.deepOrange800),
             ),
           ),
-        pw.Text(
-          quote.manualOnly
-              ? 'A proposta inclui apenas os itens manuais descritos acima.'
-              : 'Critério das fontes: ${quote.sumSources ? 'quantidades somadas' : 'maior quantidade dos componentes idênticos. Conferir itens sobrepostos'}. '
-                    'Cabos internos do QDC são adicionais aos cabos dos circuitos. Edições manuais prevalecem.',
-          style: small,
-        ),
         pw.SizedBox(height: 12),
-        pw.Text(
-          'Condições e observações',
-          style: pw.TextStyle(
-            fontWeight: pw.FontWeight.bold,
-            color: navy,
-            fontSize: 11,
+        if (quote.notes.trim().isNotEmpty)
+          pw.Text(
+            'Condições e observações',
+            style: pw.TextStyle(
+              fontWeight: pw.FontWeight.bold,
+              color: navy,
+              fontSize: 11,
+            ),
           ),
-        ),
         pw.SizedBox(height: 6),
         for (final paragraph in quote.notes.split('\n'))
           pw.Padding(

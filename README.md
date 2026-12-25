@@ -2,32 +2,48 @@
 
 Aplicativo em Flutter para Android e navegador local da **MS Elétrica & Tech**. Reúne o dimensionamento preliminar de circuitos, a montagem visual do quadro de distribuição, a conferência de Wallbox e os orçamentos em PDF.
 
-**Versão 1.9.0 de teste** · Idioma português do Brasil · Valores em reais
+**Versão 1.10.0 de teste** · Idioma português do Brasil · Valores em reais
 
-[Baixar o APK de teste para Android](https://github.com/mbraga23/App-MS-Eletrica/releases/download/v1.9.0-teste/EletroDimensiona-1.9.0-teste.apk) · [Notas da versão](https://github.com/mbraga23/App-MS-Eletrica/releases/tag/v1.9.0-teste)
+[Baixar o APK de teste para Android](https://github.com/mbraga23/App-MS-Eletrica/releases/download/v1.10.0-teste/EletroDimensiona-1.10.0-teste.apk) · [Notas da versão](https://github.com/mbraga23/App-MS-Eletrica/releases/tag/v1.10.0-teste)
 
 Abra o link pelo celular Android e confirme que o pacote se chama **EletroDimensiona MS**. Ele pode ser instalado ao lado do EletroDimensiona original. O APK funciona offline e requer Android 7 ou posterior.
 
-| Dimensionamento | Montagem do QDC | Vistoria de Wallbox | Orçamento |
+## Clientes e atendimento
+
+1. Na guia **Clientes**, toque em **Novo cliente**. Informe o nome, o status e os dados da obra. Toque em **Salvar cliente**.
+2. Toque no status do cadastro para alterá-lo e consultar o histórico com data e hora. Use **Orçamento feito** quando preparar uma proposta e **Aguardando fechamento** quando estiver esperando o retorno do cliente. Também estão disponíveis **Primeiro contato**, **Visita marcada**, **Fechado**, **Serviço agendado**, **Em execução**, **Concluído** e **Não fechado**. A alteração de status é manual.
+3. Busque por nome, telefone, documento, e-mail, endereço ou cidade. O filtro de status ajuda a localizar quem ainda precisa de retorno. A opção **Editar cadastro** fica no menu de três pontos de cada cliente.
+4. A indicação **Em uso** identifica o cliente atual. Use os botões **Orçamento** e **Wallbox** do cadastro para abrir os documentos dele. Cada cliente tem um orçamento editável e uma ficha de recarga.
+5. A **Nota interna** e o histórico ficam fora dos PDFs. As observações sobre o cliente ou a obra aparecem na proposta comercial.
+
+| Clientes | Alterar status | Orçamento manual | Vistoria |
 | --- | --- | --- | --- |
-| ![Dimensionador](docs/inicio.png) | ![Montador de QDC](docs/qdc.png) | ![Wallbox](docs/wallbox.png) | ![Proposta com preço pendente](docs/proposta.png) |
+| ![Atendimentos](docs/clientes.png) | ![Histórico](docs/status.png) | ![Exemplo de orçamento](docs/proposta.png) | ![Wallbox](docs/wallbox.png) |
 
-## Comece por aqui
+## Orçamentos em PDF
 
-1. Abra **Cliente** e informe os dados da obra.
-2. Para uma instalação convencional, revise os circuitos de exemplo em **Dimensionador** e ajuste o desenho na aba **QDC**. O editor permite mover dispositivos, lançar fios e modificar origem, destino e metragem.
-3. Para uma recarga veicular, toque em **Wallbox** no topo. Registre modelo, alimentação e dados do cabo, confira os alertas e percorra a lista de vistoria. Use **Exportar vistoria em PDF** para guardar a ficha, mesmo com pendências.
-4. Toque em **Orçar instalação de Wallbox**. O serviço entra uma vez, com o preço em aberto. O modo **Só itens manuais** deixa os materiais automáticos de fora, preservando o dimensionamento e o quadro. Outros itens manuais já cadastrados permanecem na lista.
-5. Em **Orçamento**, edite o serviço, inclua materiais e mão de obra e informe os preços. Em **Dados do orçamento**, revise o nome da proposta, o contato, a validade, as condições e o prazo. Use **Exportar PDF**. No Android, escolha salvar, imprimir ou compartilhar. No navegador, o PDF é baixado.
-6. A aba **Guia 25** traz situações de campo para consulta. O menu superior contém a apostila e as verificações.
+O orçamento novo começa vazio. Nenhum item é adicionado pelo dimensionador, quadro de distribuição, catálogo ou vistoria. Toque em **Adicionar item** para informar descrição, unidade, quantidade, preço unitário e observação. Use **Adicionar outro item** para continuar. Quantidades aceitam até três casas decimais e os valores monetários aceitam até duas. Um preço em branco ou zero fica pendente e o PDF destaca o total parcial.
 
-### Antes de entregar ao cliente
+Em **Dados do orçamento**, revise o título, os contatos, a validade e as condições. Selecione **Exportar PDF** para salvar ou compartilhar a proposta. **Apagar itens** pede confirmação e mantém o cadastro e a vistoria.
 
-- A tela inicial traz um exemplo residencial. Remova ou substitua as cargas, o desenho e os itens de exemplo antes de usar em uma obra.
-- Preços e quantidades pendentes são sinalizados. Confira se os itens automáticos do quadro e dos circuitos representam as mesmas peças antes de optar pela soma das fontes.
-- O orçamento comercial e a ficha de vistoria são PDFs independentes. A ficha contém observações técnicas que podem ser internas.
-- O projeto fica **em memória durante a sessão**. Exporte os PDFs antes de fechar, recarregar ou trocar de cliente. Os dados de uma sessão anterior não são recuperados. Abrir o aplicativo de novo começa um projeto de exemplo.
-- A nova versão Android usa o identificador `br.com.mseletrica.eletrodimensiona.local` para funcionar ao lado da versão anterior. Os dados de outros aplicativos não são importados.
+## Ferramentas técnicas
+
+- **Dimensionador** tem um exemplo residencial inicial. Revise as cargas antes de usar. A lista técnica é independente do orçamento. Ao mudar a rede ou as fases, corrija os circuitos com tensões incompatíveis antes de recalcular.
+- **QDC** permite mover os componentes, traçar fios, ajustar origem e destino e informar a metragem.
+- **Wallbox** fica na barra de guias. Registre a identificação, alimentação, parâmetros do cabo e situação de cada verificação. Use **Exportar vistoria em PDF** para gerar a ficha técnica separada da proposta.
+- **Guia 25** reúne situações para consulta. O menu superior contém a apostila e as verificações.
+
+| Dimensionamento | Montagem do QDC | Orçamento novo |
+| --- | --- | --- |
+| ![Dimensionador](docs/inicio.png) | ![Montador de QDC](docs/qdc.png) | ![Orçamento vazio](docs/vazio.png) |
+
+## Armazenamento local
+
+Aguarde o indicador **Salvo** antes de fechar. Clientes, status, orçamentos e vistorias são gravados no próprio dispositivo usando `flutter_secure_storage`. O dimensionamento e o desenho do QDC são ferramentas da sessão e não são arquivados por cliente. O rascunho sem cliente é independente. Ao criar um cliente com esse rascunho ativo, os itens e a vistoria são vinculados ao novo cadastro.
+
+O armazenamento do APK e o do navegador são separados. Não há sincronização ou cópia na nuvem. No navegador, use o mesmo perfil e o mesmo endereço local. Evite editar em duas abas. Desinstalar o aplicativo ou limpar os dados do navegador pode apagar os registros. Exporte os PDFs que precisa conservar, inclusive antes de modificar uma proposta já entregue.
+
+O APK 1.10.0 usa o mesmo identificador e a mesma assinatura de teste da versão MS 1.9.0. Exporte documentos ainda abertos na versão 1.9.0 antes de atualizar, pois aquela versão guardava os dados apenas na sessão. O EletroDimensiona original continua separado.
 
 ## Executar no computador
 
@@ -60,7 +76,7 @@ Em pastas do Windows que contêm o caractere `&`, os scripts do Gradle podem int
 .\tool\android.ps1
 ```
 
-O script compila em uma pasta temporária e copia o APK para `output/EletroDimensiona-1.9.0-teste.apk`. A saída mostra o diretório temporário utilizado.
+O script compila em uma pasta temporária e copia o APK para `output/EletroDimensiona-1.10.0-teste.apk`. A saída mostra o diretório temporário utilizado.
 
 ## Verificação
 
@@ -69,7 +85,7 @@ flutter analyze
 flutter test
 ```
 
-Os testes incluem edição de circuitos, proteção, capacidade dos trilhos, desenho e conexão de fios, dados do cliente, conciliação de materiais, valores decimais, paginação dos PDFs, campos inválidos e navegação entre a vistoria e a proposta. Os documentos sintéticos gerados pelos testes ficam em `output/pdf/`.
+Os testes incluem edição de circuitos, proteção, capacidade dos trilhos, desenho e conexão de fios, dados do cliente, separação dos rascunhos, persistência de clientes, histórico de status, valores decimais, paginação dos PDFs, campos inválidos e navegação entre a vistoria e a proposta. Os documentos sintéticos gerados pelos testes ficam em `output/pdf/`.
 
 ## Escopo técnico
 
@@ -88,7 +104,7 @@ O guia de instalações elétricas da Schneider Electric descreve [recarga de ve
 | `lib/main.dart` | Navegação e dimensionamento |
 | `lib/qdc/` | Editor visual, peças, fios e trilhos |
 | `lib/wallbox/` | Entradas, verificações e ficha de campo |
-| `lib/client/`, `lib/budget/` | Cadastro, itens e proposta |
+| `lib/client/`, `lib/budget/` | Cadastro local, histórico, itens manuais e proposta |
 | `lib/export/` | Fontes incorporadas e saída dos PDFs |
 | `lib/guide/` | Guia de consulta |
 | `test/` | Testes automatizados |

@@ -9,7 +9,16 @@ const _navy = Color(0xff102a49),
     _amber = Color(0xffffc928);
 
 class WallboxPage extends StatefulWidget {
-  const WallboxPage({super.key, required this.data, required this.quote});
+  const WallboxPage({
+    super.key,
+    required this.data,
+    required this.quote,
+    required this.onChanged,
+    required this.onClear,
+    required this.onClient,
+    required this.onQuote,
+  });
+  final VoidCallback onChanged, onClear, onClient, onQuote;
   final Inspection data;
   final QuoteController quote;
   @override
@@ -19,12 +28,21 @@ class WallboxPage extends StatefulWidget {
 class _WallboxPageState extends State<WallboxPage> {
   Inspection get w => widget.data;
   QuoteController get q => widget.quote;
+  void _change(VoidCallback change) {
+    setState(change);
+    widget.onChanged();
+  }
+
   bool busy = false;
   Future<void> _report() async {
     setState(() => busy = true);
     try {
       final snapshot = q.snapshot();
-      final bytes = await inspectionPdf(w, snapshot);
+      final bytes = await inspectionPdf(
+        Inspection.fromJson(w.toJson()),
+        snapshot,
+      );
+      if (!mounted) return;
       await download(
         bytes,
         'vistoria-wallbox-${snapshot.date.millisecondsSinceEpoch}.pdf',
@@ -64,7 +82,7 @@ class _WallboxPageState extends State<WallboxPage> {
         ],
       ),
     );
-    if (clear == true && mounted) Navigator.pop(context, 'clear');
+    if (clear == true && mounted) widget.onClear();
   }
 
   Widget field(
@@ -82,7 +100,7 @@ class _WallboxPageState extends State<WallboxPage> {
       counterText: '',
       alignLabelWithHint: true,
     ),
-    onChanged: (v) => setState(() => save(v)),
+    onChanged: (v) => _change(() => save(v)),
   );
   Widget numeric(Input k) {
     final text = w.fields[k] ?? '';
@@ -99,7 +117,7 @@ class _WallboxPageState extends State<WallboxPage> {
             ? 'Confira o valor e a unidade'
             : null,
       ),
-      onChanged: (v) => setState(() => w.fields[k] = v),
+      onChanged: (v) => _change(() => w.fields[k] = v),
     );
   }
 
@@ -218,6 +236,9 @@ class _WallboxPageState extends State<WallboxPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      automaticallyImplyLeading: false,
+      backgroundColor: const Color(0xfff5f8fc),
+      foregroundColor: _navy,
       title: const Text('Conferir Wallbox'),
       actions: [
         IconButton(
@@ -290,7 +311,7 @@ class _WallboxPageState extends State<WallboxPage> {
                         backgroundColor: Colors.white24,
                       ),
                       TextButton.icon(
-                        onPressed: () => Navigator.pop(context, 'client'),
+                        onPressed: widget.onClient,
                         icon: const Icon(Icons.person_outline),
                         label: const Text('Dados do cliente'),
                         style: TextButton.styleFrom(
@@ -346,7 +367,7 @@ class _WallboxPageState extends State<WallboxPage> {
                           child: Text('Trifásico equilibrado'),
                         ),
                       ],
-                      onChanged: (v) => setState(() => w.three = v),
+                      onChanged: (v) => _change(() => w.three = v),
                     ),
                     for (final k in Input.values.take(6)) numeric(k),
                     field(
@@ -392,7 +413,7 @@ class _WallboxPageState extends State<WallboxPage> {
                             ),
                             selected: w.checks[i] == state,
                             onSelected: (_) =>
-                                setState(() => w.checks[i] = state),
+                                _change(() => w.checks[i] = state),
                           ),
                       ],
                     ),
@@ -407,7 +428,7 @@ class _WallboxPageState extends State<WallboxPage> {
                 ]),
                 const SizedBox(height: 16),
                 const Text(
-                  'A vistoria fica na sessão atual. Exporte a ficha antes de fechar o app ou trocar de cliente.',
+                  'A ficha fica salva neste dispositivo. Confira o cliente antes de exportar.',
                   style: TextStyle(fontSize: 13),
                 ),
                 const SizedBox(height: 12),
@@ -421,19 +442,9 @@ class _WallboxPageState extends State<WallboxPage> {
                 ),
                 OutlinedButton.icon(
                   key: const ValueKey('wb-quote'),
-                  onPressed: busy
-                      ? null
-                      : () => Navigator.pop(context, 'budget'),
+                  onPressed: busy ? null : widget.onQuote,
                   icon: const Icon(Icons.request_quote_outlined),
-                  label: Text(
-                    q.hasWallbox
-                        ? 'Abrir orçamento'
-                        : 'Orçar instalação de Wallbox',
-                  ),
-                ),
-                const Text(
-                  'O orçamento inclui o serviço e outros itens manuais. Informe os preços e revise o escopo. O dimensionamento e o QDC podem ser incluídos na aba Orçamento.',
-                  style: TextStyle(fontSize: 12, height: 1.4),
+                  label: const Text('Abrir orçamento manual'),
                 ),
               ],
             ),

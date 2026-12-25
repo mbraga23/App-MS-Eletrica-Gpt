@@ -14,7 +14,7 @@ try {
     if ($LASTEXITCODE -ne 0) {throw 'Falha ao compilar o APK.'}
     $out = Join-Path $root 'output'
     New-Item -ItemType Directory -Force -Path $out | Out-Null
-    Copy-Item -LiteralPath 'build\app\outputs\flutter-apk\app-release.apk' -Destination (Join-Path $out 'EletroDimensiona-1.9.0-teste.apk')
+    Copy-Item -LiteralPath 'build\app\outputs\flutter-apk\app-release.apk' -Destination (Join-Path $out 'EletroDimensiona-1.10.0-teste.apk')
 } finally {
     Pop-Location
     Write-Host "Arquivos temporários em $work"

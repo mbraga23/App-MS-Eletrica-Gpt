@@ -9,7 +9,7 @@ import 'budget/models.dart';
 import 'budget/page.dart';
 import 'client/page.dart';
 import 'guide/page.dart';
-import 'wallbox/model.dart';
+import 'client/book.dart';
 import 'wallbox/page.dart';
 
 const navy = Color(0xFF0B1F3A);
@@ -143,7 +143,7 @@ class Calculation {
   final List<CircuitResult> circuits;
   final Map<int, double> phaseLoads;
   final double demandFactor, feederCurrent;
-  final ConductorChoice feederConductor;
+  final ConductorChoice? feederConductor;
   final double? feederVoltageDropPercent, feederVoltageDropVolts;
 }
 
@@ -163,6 +163,11 @@ String normalizeElectricalName(String value) => value
     .replaceAll('ç', 'c');
 
 double? parseFiniteElectricalNumber(String value) {
+  if (!RegExp(
+    r'^[+-]?(?:[0-9]+(?:[.,][0-9]+)?|[.,][0-9]+)$',
+  ).hasMatch(value.trim())) {
+    return null;
+  }
   final number = double.tryParse(value.trim().replaceAll(',', '.'));
   return number != null && number.isFinite ? number : null;
 }
@@ -171,6 +176,25 @@ double? parseFiniteElectricalNumber(String value) {
 double? parseElectricalPercentage(String value) {
   final number = parseFiniteElectricalNumber(value);
   return number != null && number >= 1 && number <= 100 ? number / 100 : null;
+}
+
+List<int> supplyVoltages(String network, int phases) {
+  final values = switch (network) {
+    '127/220 V' => <int>[127, 220],
+    '220/380 V' => <int>[220, 380],
+    _ => <int>[],
+  };
+  if (phases < 1 || phases > 3) return const [];
+  return phases == 1 ? values.take(1).toList() : values;
+}
+
+/// Preserve the original feeder factor, and signal an out-of-table demand.
+ConductorChoice? feederForDemand(double current) {
+  if (!current.isFinite || current <= 0) return null;
+  for (final choice in electricalConductorChoices(LoadType.equipment)) {
+    if (current / .65 <= choice.capacity) return choice;
+  }
+  return null;
 }
 
 bool isInductiveElectricalLoad(String name) {
@@ -593,14 +617,65 @@ const practicalCases = <PracticalCase>[
   ),
 ];
 
-void main() => runApp(const EletroDimensionaApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const _Start());
+}
+
+class _Start extends StatefulWidget {
+  const _Start();
+  @override
+  State<_Start> createState() => _StartState();
+}
+
+class _StartState extends State<_Start> {
+  late Future<ClientBook> source = ClientBook.open(const DeviceStore());
+  @override
+  Widget build(BuildContext context) => FutureBuilder<ClientBook>(
+    future: source,
+    builder: (ctx, result) {
+      if (result.hasData) return EletroDimensionaApp(book: result.requireData);
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          backgroundColor: navy,
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: result.hasError
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Não foi possível abrir os dados locais. Nenhum cadastro foi substituído. Confira o armazenamento do dispositivo e tente novamente.',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                        const SizedBox(height: 14),
+                        FilledButton(
+                          onPressed: () => setState(
+                            () => source = ClientBook.open(const DeviceStore()),
+                          ),
+                          child: const Text('Tentar novamente'),
+                        ),
+                      ],
+                    )
+                  : const CircularProgressIndicator(color: yellow),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
 
 class EletroDimensionaApp extends StatefulWidget {
   const EletroDimensionaApp({
     super.key,
+    this.book,
     this.splashDuration = const Duration(milliseconds: 2200),
   });
 
+  final ClientBook? book;
   final Duration splashDuration;
 
   @override
@@ -666,7 +741,7 @@ class _EletroDimensionaAppState extends State<EletroDimensionaApp> {
         duration: const Duration(milliseconds: 260),
         child: _showStartup
             ? const StartupSplash(key: ValueKey('startup-splash'))
-            : const HomePage(key: ValueKey('app-home')),
+            : HomePage(key: const ValueKey('app-home'), book: widget.book),
       ),
     );
   }
@@ -894,7 +969,8 @@ class _EletroLogoPainter extends CustomPainter {
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({super.key, this.book});
+  final ClientBook? book;
   @override
   State<HomePage> createState() => _HomePageState();
 }
@@ -903,23 +979,15 @@ class _HomePageState extends State<HomePage>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
   final _qdcDesign = QdcDesign();
-  final _quote = QuoteController();
-  Inspection _inspection = Inspection();
+  late final ClientBook _book;
+  int _conductors = 3;
+  void _refreshClients() {
+    if (mounted) setState(() {});
+  }
 
-  Future<void> _openInspection() async {
-    final action = await Navigator.push<String>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => WallboxPage(data: _inspection, quote: _quote),
-      ),
-    );
-    if (!mounted) return;
-    if (action == 'client') _tabController.animateTo(2);
-    if (action == 'clear') setState(() => _inspection = Inspection());
-    if (action == 'budget') {
-      _quote.includeWallbox(_inspection.model);
-      _openBudget();
-    }
+  void _go(int index) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    _tabController.animateTo(index);
   }
 
   final _projectController = TextEditingController(text: 'Minha instalação');
@@ -946,7 +1014,9 @@ class _HomePageState extends State<HomePage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _book = widget.book ?? ClientBook();
+    _book.addListener(_refreshClients);
+    _tabController = TabController(length: 6, vsync: this);
     _loads = _presetLoads('Casa');
     _qdcDesign.seed(_loads.map((load) => load.name).toList());
     _calculate();
@@ -954,14 +1024,14 @@ class _HomePageState extends State<HomePage>
       _qdcSize = '24 módulos';
     }
     _qdcDesign.addListener(_qdcChanged);
-    _syncBudget();
   }
 
   @override
   void dispose() {
     _qdcDesign.removeListener(_qdcChanged);
     _qdcDesign.dispose();
-    _quote.dispose();
+    _book.removeListener(_refreshClients);
+    if (widget.book == null) _book.dispose();
     _tabController.dispose();
     _projectController.dispose();
     _loadNameController.dispose();
@@ -975,8 +1045,7 @@ class _HomePageState extends State<HomePage>
     super.dispose();
   }
 
-  List<int> get _availableVoltages =>
-      _network == '127/220 V' ? [127, 220] : [220, 380];
+  List<int> get _availableVoltages => supplyVoltages(_network, _phases);
 
   double _number(String value, [double fallback = 0]) =>
       parseFiniteElectricalNumber(value) ?? fallback;
@@ -1120,7 +1189,7 @@ class _HomePageState extends State<HomePage>
     );
     var type = original.type;
     var voltage = original.voltage;
-    final voltageOptions = _network == '127/220 V' ? [127, 220] : [220, 380];
+    final voltageOptions = _availableVoltages;
     if (!voltageOptions.contains(voltage)) voltage = voltageOptions.first;
     var groupingCircuits = original.groupingCircuits;
     var applyGrouping = original.applyGrouping;
@@ -1445,21 +1514,6 @@ class _HomePageState extends State<HomePage>
     _calculation = null;
   });
 
-  ConductorChoice _chooseConductor(
-    LoadType type,
-    double fictitiousCurrent, {
-    double minimumSection = 0,
-  }) {
-    final choices = electricalConductorChoices(type);
-    for (final choice in choices) {
-      if (choice.section >= minimumSection &&
-          fictitiousCurrent <= choice.capacity) {
-        return choice;
-      }
-    }
-    return choices.last;
-  }
-
   ProtectionChoice _selectProtection(
     LoadItem load,
     double designCurrent,
@@ -1497,6 +1551,21 @@ class _HomePageState extends State<HomePage>
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Adicione ao menos um circuito para dimensionar.'),
+        ),
+      );
+      return;
+    }
+    final incompatible = _loads.where(
+      (l) => !_availableVoltages.contains(l.voltage),
+    );
+    if (incompatible.isNotEmpty) {
+      setState(() => _calculation = null);
+      final load = incompatible.first;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Revise ${load.name} (${load.voltage} V). Com a rede e as fases escolhidas, as tensões disponíveis são ${_availableVoltages.join(' e ')} V.',
+          ),
         ),
       );
       return;
@@ -1622,13 +1691,9 @@ class _HomePageState extends State<HomePage>
       0,
       (max, value) => math.max(max, value).toDouble(),
     );
-    final feederConductor = _chooseConductor(
-      LoadType.equipment,
-      feederCurrent / .65,
-    );
-
+    final feederConductor = feederForDemand(feederCurrent);
     final feederVoltage = _network == '127/220 V' ? 127 : 220;
-    final feederVoltageDropVolts = feederLength > 0
+    final feederVoltageDropVolts = feederLength > 0 && feederConductor != null
         ? feederCurrent *
               (2 * feederLength * _copperResistivity / feederConductor.section)
         : null;
@@ -1677,6 +1742,18 @@ class _HomePageState extends State<HomePage>
   List<MaterialInput> _dimensionerMaterials() {
     final result = <MaterialInput>[];
     for (final circuit in _calculation?.circuits ?? <CircuitResult>[]) {
+      if (!circuit.protectionValid) {
+        result.add(
+          MaterialInput(
+            id: 'pendente-${circuit.index}',
+            name: 'Q${circuit.index} • Cabo e proteção pendentes de revisão',
+            unit: 'circuito',
+            quantity: 1,
+            pending: true,
+          ),
+        );
+        continue;
+      }
       final section = _sectionLabel(circuit.conductor.section);
       final cable = catalogPart('cabo-$section');
       result.add(
@@ -1684,13 +1761,11 @@ class _HomePageState extends State<HomePage>
           id: cable.id,
           name: cable.name,
           unit: 'm',
-          quantity: circuit.load.length * _quote.conductorsPerRun,
-          price: 0,
-          additive: true,
+          quantity: circuit.load.length * _conductors,
           pending: circuit.load.length <= 0,
           note: circuit.load.length <= 0
-              ? 'Comprimento não informado; preencher na aba Orçamento antes de comprar.'
-              : 'Percurso × ${_quote.conductorsPerRun} condutores; revisar PE, retornos e perdas.',
+              ? 'Comprimento pendente.'
+              : 'Percurso × $_conductors condutores; revisar PE, retornos e perdas.',
         ),
       );
       if (circuit.breaker > 0) {
@@ -1703,7 +1778,6 @@ class _HomePageState extends State<HomePage>
             name: breaker.name,
             unit: breaker.unit,
             quantity: 1,
-            price: 0,
             note: 'Circuito calculado; conferir especificação e coordenação.',
           ),
         );
@@ -1714,7 +1788,6 @@ class _HomePageState extends State<HomePage>
             name: 'Disjuntor comercial não atende Q${circuit.index}',
             unit: 'un.',
             quantity: 1,
-            price: 0,
             pending: true,
             note:
                 'Nenhum In comercial coube em Ib ≤ In ≤ Iz·Fg·Ft; revisar método, agrupamento e seção do alimentador.',
@@ -1730,7 +1803,6 @@ class _HomePageState extends State<HomePage>
           name: '${drPart.name} (sugestão para circuitos com DR)',
           unit: drPart.unit,
           quantity: _calculation!.circuits.any((c) => c.needsDr) ? 1 : 0,
-          price: 0,
           pending: !_calculation!.circuits.any((c) => c.needsDr),
           note:
               'Avaliar IDR geral ou por grupo; confirmar esquema, polos, corrente e coordenação com o projeto.',
@@ -1743,7 +1815,6 @@ class _HomePageState extends State<HomePage>
           name: '${dps.name} (sugestão)',
           unit: dps.unit,
           quantity: _phases == 1 ? 1 : _phases.toDouble(),
-          price: 0,
           note:
               'Confirmar classe, Uc, quantidade de polos e esquema de aterramento conforme tensão e concessionária.',
         ),
@@ -1754,84 +1825,8 @@ class _HomePageState extends State<HomePage>
           name: 'Terminais e identificação dos circuitos (kit a detalhar)',
           unit: 'kit',
           quantity: _calculation!.circuits.length.toDouble(),
-          price: 0,
           note:
               'Detalhar composição e preço; não duplicar barras e acessórios já discriminados no QDC.',
-        ),
-      );
-    }
-    return result;
-  }
-
-  List<MaterialInput> _qdcMaterials() {
-    final result = <MaterialInput>[];
-    void addPart(
-      QdcPart part,
-      double quantity, {
-      String? id,
-      String? name,
-      String note = '',
-    }) {
-      result.add(
-        MaterialInput(
-          id: id ?? part.id,
-          name: name ?? part.name,
-          unit: part.unit,
-          quantity: quantity,
-          price: 0,
-          note: note,
-        ),
-      );
-    }
-
-    if (_qdcDesign.devices.isEmpty) return result;
-    addPart(catalogPart(_qdcSize == '24 módulos' ? 'qdc-24' : 'qdc-12'), 1);
-    // Fixed backing rails are drawn by the painter; additional rails are real devices.
-    final fixedRails = _qdcDesign.backingRailRows.length;
-    addPart(
-      catalogPart('trilho-din'),
-      fixedRails.toDouble(),
-      note: 'Inclui os trilhos fixos ilustrados; ajustar cortes.',
-    );
-    for (final device in _qdcDesign.devices) {
-      final matches = qdcCatalog.where((p) => p.id == device.partId);
-      if (matches.isNotEmpty) {
-        final part = matches.first;
-        addPart(
-          part,
-          1,
-          id: device.id == 'main' ? 'geral-${part.id}' : part.id,
-          name: device.id == 'main' ? 'Geral: ${part.name}' : part.name,
-        );
-      } else {
-        result.add(
-          MaterialInput(
-            id: 'qdc-${device.kind.name}-nao-especificado',
-            name: device.kind == DeviceKind.terminal
-                ? 'Bloco de bornes isolados (3 posições)'
-                : '${device.label} - especificar modelo',
-            unit: 'un.',
-            quantity: 1,
-            price: 0,
-            note: 'Confirmar modelo, função e preço da peça desenhada.',
-          ),
-        );
-      }
-    }
-    for (final wire in _qdcDesign.wires) {
-      final part = catalogPart('cabo-${_sectionLabel(wire.section)}');
-      result.add(
-        MaterialInput(
-          id: part.id,
-          name: part.name,
-          unit: 'm',
-          quantity: wire.lengthMeters,
-          price: 0,
-          additive: true,
-          pending: wire.lengthMeters == 0,
-          note: wire.lengthMeters == 0
-              ? 'QDC: há fios sem metragem real; informar em Traçado > Seção / metragem.'
-              : 'Cabo interno do QDC: metragem informada, adicional aos circuitos.',
         ),
       );
     }
@@ -1842,12 +1837,8 @@ class _HomePageState extends State<HomePage>
       .where((d) => d.modular)
       .fold<int>(0, (n, d) => n + d.poles);
 
-  void _syncBudget() {
-    _quote.synchronize(_dimensionerMaterials(), _qdcMaterials(), notify: false);
-  }
-
   void _qdcChanged() {
-    if (mounted) setState(_syncBudget);
+    if (mounted) setState(() {});
   }
 
   Future<bool> _confirmClear({
@@ -1916,10 +1907,7 @@ class _HomePageState extends State<HomePage>
     ).showSnackBar(const SnackBar(content: Text('Montagem do QDC apagada.')));
   }
 
-  void _openBudget([QdcPart? part]) {
-    _syncBudget();
-    _tabController.animateTo(3);
-  }
+  void _openBudget([QdcPart? part]) => _go(3);
 
   void _openReference(bool guide) {
     Navigator.push<void>(
@@ -1935,22 +1923,68 @@ class _HomePageState extends State<HomePage>
 
   @override
   Widget build(BuildContext context) {
-    _syncBudget();
     return Scaffold(
       appBar: AppBar(
         actions: [
-          TextButton.icon(
-            key: const ValueKey('wallbox'),
-            onPressed: _openInspection,
-            style: TextButton.styleFrom(
-              foregroundColor: yellow,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-            ),
-            icon: const Icon(Icons.ev_station_outlined, size: 20),
-            label: const Text(
-              'Wallbox',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
+          ValueListenableBuilder<SaveState>(
+            valueListenable: _book.state,
+            builder: (context, status, _) {
+              final issue =
+                  status == SaveState.failed || status == SaveState.conflict;
+              return TextButton.icon(
+                onPressed: () {
+                  final msg = switch (status) {
+                    SaveState.saving => 'Gravando neste dispositivo…',
+                    SaveState.saved =>
+                      'Clientes, orçamentos e vistorias salvos neste dispositivo. O dimensionador e o QDC ficam na sessão.',
+                    SaveState.failed =>
+                      'Não foi possível salvar. Verifique o espaço disponível. Tente novamente antes de fechar.',
+                    SaveState.conflict =>
+                      'Há dados mais recentes em outra aba. Exporte os PDFs antes de recarregar. Os dados mais recentes foram preservados.',
+                  };
+                  showDialog<void>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text('Armazenamento local'),
+                      content: Text(msg),
+                      actions: [
+                        if (status == SaveState.failed)
+                          FilledButton(
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              _book.save();
+                            },
+                            child: const Text('Tentar salvar'),
+                          ),
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text('Fechar'),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+                style: TextButton.styleFrom(
+                  foregroundColor: issue ? yellow : Colors.white70,
+                ),
+                icon: Icon(
+                  issue
+                      ? Icons.warning_amber
+                      : status == SaveState.saving
+                      ? Icons.sync
+                      : Icons.check_circle_outline,
+                  size: 16,
+                ),
+                label: Text(
+                  issue
+                      ? 'Não salvo'
+                      : status == SaveState.saving
+                      ? 'Salvando'
+                      : 'Salvo',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              );
+            },
           ),
           PopupMenuButton<String>(
             tooltip: 'Apostila e verificações',
@@ -1983,13 +2017,13 @@ class _HomePageState extends State<HomePage>
             fontWeight: FontWeight.w600,
           ),
           unselectedLabelStyle: const TextStyle(fontSize: 11),
-          isScrollable: MediaQuery.sizeOf(context).width < 480,
-          tabAlignment: MediaQuery.sizeOf(context).width < 480
+          isScrollable: MediaQuery.sizeOf(context).width < 575,
+          tabAlignment: MediaQuery.sizeOf(context).width < 575
               ? TabAlignment.start
               : TabAlignment.fill,
           labelPadding: EdgeInsets.symmetric(
-            horizontal: MediaQuery.sizeOf(context).width < 480
-                ? (MediaQuery.sizeOf(context).width - 240).clamp(70, 220) / 10
+            horizontal: MediaQuery.sizeOf(context).width < 575
+                ? (MediaQuery.sizeOf(context).width - 286).clamp(54, 240) / 12
                 : 2,
           ),
           controller: _tabController,
@@ -1999,8 +2033,13 @@ class _HomePageState extends State<HomePage>
           tabs: const [
             Tab(icon: Icon(Icons.tune_rounded), text: 'Dimensionador'),
             Tab(icon: Icon(Icons.dashboard_customize_rounded), text: 'QDC'),
-            Tab(icon: Icon(Icons.person_outline), text: 'Cliente'),
+            Tab(icon: Icon(Icons.person_outline), text: 'Clientes'),
             Tab(icon: Icon(Icons.receipt_long_rounded), text: 'Orçamento'),
+            Tab(
+              key: ValueKey('wallbox'),
+              icon: Icon(Icons.ev_station_outlined),
+              text: 'Wallbox',
+            ),
             Tab(icon: Icon(Icons.menu_book_rounded), text: 'Guia 25'),
           ],
         ),
@@ -2013,15 +2052,24 @@ class _HomePageState extends State<HomePage>
             children: [
               _dimensionerView(),
               _qdcView(),
-              ClientPage(quote: _quote),
+              ClientPage(
+                book: _book,
+                onQuote: _openBudget,
+                onWallbox: () => _go(4),
+              ),
               BudgetPage(
-                controller: _quote,
-                catalog: qdcCatalog,
-                hasCalculation: _calculation != null,
-                onOpenClient: () => _tabController.animateTo(2),
-                onConductorsChanged: (value) => setState(() {
-                  _quote.conductorsPerRun = value;
-                }),
+                key: ObjectKey(_book.quote),
+                controller: _book.quote,
+                onOpenClient: () => _go(2),
+              ),
+              WallboxPage(
+                key: ObjectKey(_book.visit),
+                data: _book.visit,
+                quote: _book.quote,
+                onClear: _book.clearVisit,
+                onChanged: _book.save,
+                onClient: () => _go(2),
+                onQuote: _openBudget,
               ),
               const ResidentialGuidePage(),
             ],
@@ -2136,7 +2184,6 @@ class _HomePageState extends State<HomePage>
             controller: _projectController,
             maxLength: 180,
             decoration: const InputDecoration(labelText: 'Nome do projeto'),
-            onChanged: (v) => _quote.project = v,
           ),
           const SizedBox(height: 12),
           LayoutBuilder(
@@ -2167,6 +2214,9 @@ class _HomePageState extends State<HomePage>
                       [1, 2, 3],
                       (v) => setState(() {
                         _phases = v ?? 2;
+                        if (!_availableVoltages.contains(_voltage)) {
+                          _voltage = _availableVoltages.first;
+                        }
                         _calculation = null;
                       }),
                       (v) => switch (v) {
@@ -2610,9 +2660,17 @@ class _HomePageState extends State<HomePage>
             style: const TextStyle(fontSize: 12, color: muted),
           ),
           const SizedBox(height: 8),
-          if (calculation.feederVoltageDropPercent != null)
+          if (calculation.feederConductor == null)
+            const Text(
+              'Alimentador fora da faixa da tabela. Revise a demanda e o projeto.',
+              style: TextStyle(
+                color: Color(0xffb42318),
+                fontWeight: FontWeight.w700,
+              ),
+            )
+          else if (calculation.feederVoltageDropPercent != null)
             Text(
-              'Alimentador indicativo: ${_sectionLabel(calculation.feederConductor.section)} mm²  •  queda ${calculation.feederVoltageDropPercent!.toStringAsFixed(1)}% (${calculation.feederVoltageDropVolts!.toStringAsFixed(1)} V) — limite orientativo 2%.',
+              'Alimentador indicativo: ${_sectionLabel(calculation.feederConductor!.section)} mm²  •  queda ${calculation.feederVoltageDropPercent!.toStringAsFixed(1)}% (${calculation.feederVoltageDropVolts!.toStringAsFixed(1)} V) — limite orientativo 2%.',
               style: TextStyle(
                 fontSize: 12,
                 color: calculation.feederVoltageDropPercent! <= 2
@@ -2627,7 +2685,7 @@ class _HomePageState extends State<HomePage>
             child: OutlinedButton.icon(
               onPressed: _openBudget,
               icon: const Icon(Icons.account_balance_rounded),
-              label: const Text('Ver orçamento automático'),
+              label: const Text('Abrir orçamento manual'),
             ),
           ),
           const SizedBox(height: 14),
@@ -2638,6 +2696,8 @@ class _HomePageState extends State<HomePage>
   }
 
   Widget _resultTile(CircuitResult result) {
+    final incomplete =
+        result.voltageDropPercent == null && result.protectionValid;
     final adequate =
         result.conductorAdequate &&
         result.voltageDropAdequate &&
@@ -2646,10 +2706,18 @@ class _HomePageState extends State<HomePage>
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: adequate ? const Color(0xFFF1FBF6) : const Color(0xFFFFF3F1),
+        color: incomplete
+            ? const Color(0xfffff8e5)
+            : adequate
+            ? const Color(0xFFF1FBF6)
+            : const Color(0xFFFFF3F1),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: adequate ? const Color(0xFFB7E4CD) : const Color(0xFFF2B8B5),
+          color: incomplete
+              ? const Color(0xffffd572)
+              : adequate
+              ? const Color(0xFFB7E4CD)
+              : const Color(0xFFF2B8B5),
         ),
       ),
       child: Column(
@@ -2676,11 +2744,15 @@ class _HomePageState extends State<HomePage>
             children: [
               _resultPill(
                 'Cabo',
-                '${_sectionLabel(result.conductor.section)} mm²',
+                result.protectionValid
+                    ? '${_sectionLabel(result.conductor.section)} mm²'
+                    : 'Revisar',
               ),
               _resultPill(
                 'DJ',
-                '${result.breaker} A curva ${result.breakerCurve}',
+                result.protectionValid
+                    ? '${result.breaker} A curva ${result.breakerCurve}'
+                    : 'Sem seleção',
               ),
               _resultPill('Polos', '${result.poles}P'),
               _resultPill('Fase', result.phase),
@@ -2709,11 +2781,16 @@ class _HomePageState extends State<HomePage>
             '${result.totalPower.toStringAsFixed(0)} W em ${result.load.voltage} V  •  ${result.current.toStringAsFixed(1)} A com FP ${(result.load.powerFactor * 100).toStringAsFixed(0)}%  •  ${result.load.length > 0 ? '${result.load.length.toStringAsFixed(0)} m' : 'comprimento pendente'}',
             style: const TextStyle(fontSize: 12, color: muted),
           ),
+          if (incomplete)
+            const Text(
+              'Queda de tensão pendente. Informe o comprimento do circuito.',
+              style: TextStyle(color: Color(0xff875300)),
+            ),
           if (!result.conductorAdequate)
             const Padding(
               padding: EdgeInsets.only(top: 7),
               child: Text(
-                "Atenção: Ib/(Fg × Ft) supera Iz ou a capacidade corrigida do cabo. Revise agrupamento, método e seção.",
+                "A tabela não forneceu uma combinação válida de cabo e disjuntor. Revise agrupamento, método e seção.",
                 style: TextStyle(
                   fontSize: 12,
                   color: Color(0xFFB42318),
@@ -2798,7 +2875,20 @@ class _HomePageState extends State<HomePage>
         children: [
           _cardTitle(
             'Lista preliminar de materiais',
-            'Mesma base do orçamento. Cabos: percurso × ${_quote.conductorsPerRun} condutores (ajustável na aba Orçamento).',
+            'Estimativa do dimensionador. Os materiais não são incluídos no orçamento.',
+          ),
+          DropdownButtonFormField<int>(
+            initialValue: _conductors,
+            decoration: const InputDecoration(
+              labelText: 'Condutores por percurso',
+            ),
+            items: [
+              for (int i = 1; i <= 5; i++)
+                DropdownMenuItem(value: i, child: Text('$i por percurso')),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _conductors = v);
+            },
           ),
           const SizedBox(height: 10),
           for (final entry in totals.entries)
@@ -2854,7 +2944,9 @@ class _HomePageState extends State<HomePage>
                   (result) => Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Text(
-                      '${result.phase}  -- Q${result.index} ${result.breaker} A/${result.poles}P -- ${result.load.name}  [${_sectionLabel(result.conductor.section)} mm²]',
+                      !result.protectionValid
+                          ? 'Q${result.index}  ${result.load.name} • Seleção pendente'
+                          : '${result.phase}  -- Q${result.index} ${result.breaker} A/${result.poles}P -- ${result.load.name}  [${_sectionLabel(result.conductor.section)} mm²]',
                       style: const TextStyle(
                         color: Colors.white,
                         fontFamily: 'monospace',
@@ -2879,7 +2971,7 @@ class _HomePageState extends State<HomePage>
         _introBanner(
           Icons.dashboard_customize_rounded,
           'Montador de QDC',
-          'Peças e fios livres. O orçamento acompanha a montagem automaticamente.',
+          'Monte o quadro e edite os fios. O orçamento é preenchido separadamente.',
         ),
         Align(
           alignment: Alignment.centerRight,
@@ -2906,7 +2998,7 @@ class _HomePageState extends State<HomePage>
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Text(
             '$_qdcModules módulos de proteção desenhados. '
-            '${_qdcModules > (_qdcSize == '12 módulos' ? 12 : 24) ? 'Atenção: o quadro selecionado é menor que a montagem; ajuste o quadro e o orçamento.' : 'Conferir reserva e dimensões reais do fabricante.'}',
+            '${_qdcModules > (_qdcSize == '12 módulos' ? 12 : 24) ? 'Atenção: o quadro selecionado é menor que a montagem; revise a capacidade do quadro.' : 'Conferir reserva e dimensões reais do fabricante.'}',
             style: TextStyle(
               fontSize: 12,
               color: _qdcModules > (_qdcSize == '12 módulos' ? 12 : 24)
@@ -2927,7 +3019,7 @@ class _HomePageState extends State<HomePage>
         OutlinedButton.icon(
           onPressed: _openBudget,
           icon: const Icon(Icons.receipt_long),
-          label: const Text('Ver orçamento automático'),
+          label: const Text('Abrir orçamento manual'),
         ),
       ],
     );
@@ -3288,6 +3380,13 @@ class _HomePageState extends State<HomePage>
   }) => TextField(
     controller: controller,
     keyboardType: keyboard,
+    onChanged:
+        (controller == _demandFactorController ||
+            controller == _feederLengthController)
+        ? (_) {
+            if (_calculation != null) setState(() => _calculation = null);
+          }
+        : null,
     decoration: InputDecoration(
       labelText: label,
       hintText: hint,

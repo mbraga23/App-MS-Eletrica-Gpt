@@ -288,6 +288,7 @@ class _QdcEditorState extends State<QdcEditor> {
   }
 
   void _budget(QdcPart part) {
+    if (widget.fullScreen) Navigator.pop(context);
     widget.onAddBudget(part);
   }
 
@@ -454,7 +455,7 @@ class _QdcEditorState extends State<QdcEditor> {
               : _mode == EditorMode.route
               ? 'Toque em um fio; arraste os pontos brancos ou um trecho para criar uma curva. As pontas também podem ser movidas.'
               : _mode == EditorMode.move
-              ? 'Arraste uma peça. Toque para selecionar e enviar ao orçamento.'
+              ? 'Arraste uma peça. Toque para selecionar e editar.'
               : 'Amplie com dois dedos e arraste para navegar.',
           style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
         ),
@@ -741,7 +742,7 @@ class _QdcEditorState extends State<QdcEditor> {
             onSelected: (value) => setState(() => _onlyInstalled = value),
           ),
           const Text(
-            'Toque para inserir. Os materiais e preços continuam no orçamento.',
+            'Toque para inserir a peça no desenho.',
             style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
           ),
           const SizedBox(height: 10),

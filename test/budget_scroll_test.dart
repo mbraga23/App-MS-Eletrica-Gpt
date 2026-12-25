@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:eletro_dimensiona/budget/models.dart';
 import 'package:eletro_dimensiona/budget/page.dart';
-import 'package:eletro_dimensiona/catalog.dart';
 
 void main() {
   testWidgets(
@@ -18,14 +17,7 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: BudgetPage(
-              controller: quote,
-              catalog: qdcCatalog,
-              hasCalculation: true,
-              onConductorsChanged: (_) {},
-            ),
-          ),
+          home: Scaffold(body: BudgetPage(controller: quote)),
         ),
       );
       await tester.pumpAndSettle();
@@ -43,7 +35,7 @@ void main() {
       await tester.tap(find.text('Dados do orçamento'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text('Cliente preservado'), findsOneWidget);
+      expect(find.text('Cliente preservado'), findsWidgets);
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Empresa / profissional'),
         'Profissional preservado',

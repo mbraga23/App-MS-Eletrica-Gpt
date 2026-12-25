@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 String numberPt(double value, [int decimals = 2]) {
@@ -11,11 +10,25 @@ String numberPt(double value, [int decimals = 2]) {
 }
 
 String money(double value) => 'R\$ ${numberPt(value)}';
-double? parseDecimal(String value) {
-  var v = value.trim().replaceAll('R\$', '').replaceAll(' ', '');
-  if (v.contains(',')) v = v.replaceAll('.', '').replaceAll(',', '.');
-  final result = double.tryParse(v);
-  return result != null && result.isFinite && result >= 0 ? result : null;
+String quantityPt(double n) =>
+    numberPt(n, (n * 1000).round() % 10 == 0 ? 2 : 3);
+
+double? parseDecimal(String value, {int decimals = 2}) {
+  final text = value.trim().replaceFirst(RegExp(r'^R\$\s*'), '');
+  if (!RegExp(
+    r'^(?:\d{1,3}(?:\.\d{3})+,\d+|\d+(?:[.,]\d+)?|[.,]\d+)$',
+  ).hasMatch(text)) {
+    return null;
+  }
+  final normalized = text.contains(',')
+      ? text.replaceAll('.', '').replaceFirst(',', '.')
+      : text;
+  if (normalized.contains('.') &&
+      normalized.split('.').last.length > decimals) {
+    return null;
+  }
+  final n = double.tryParse(normalized);
+  return n != null && n.isFinite && n >= 0 && n <= 999999999.99 ? n : null;
 }
 
 class MaterialInput {
@@ -24,16 +37,11 @@ class MaterialInput {
     required this.name,
     required this.unit,
     required this.quantity,
-    required this.price,
     this.note = '',
-    this.additive = false,
     this.pending = false,
   });
   final String id, name, unit, note;
-  final double quantity, price;
-
-  /// Cable in the panel is additional to the outgoing circuit cable.
-  final bool additive;
+  final double quantity;
   final bool pending;
 }
 
@@ -58,17 +66,34 @@ class QuoteLine {
     required this.quantity,
     required this.price,
     required this.note,
-    this.dimensioner = 0,
-    this.qdc = 0,
-    this.automaticQuantity = 0,
-    this.manual = false,
-    this.overridden = false,
-    this.pending = false,
   });
   final String id, name, unit, note;
-  final double quantity, price, dimensioner, qdc, automaticQuantity;
-  final bool manual, overridden, pending;
-  int get cents => (quantity * price * 100).round();
+  final double quantity, price;
+  bool get pending => price == 0 || quantity <= 0;
+  // Multiply integer thousandths by integer cents to avoid errors at half a cent.
+  int get cents {
+    final product =
+        BigInt.from((quantity * 1000).round()) *
+        BigInt.from((price * 100).round());
+    return ((product + BigInt.from(500)) ~/ BigInt.from(1000)).toInt();
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'unit': unit,
+    'note': note,
+    'qty': quantity,
+    'price': price,
+  };
+  factory QuoteLine.fromJson(Map<String, dynamic> m) => QuoteLine(
+    id: m['id'],
+    name: m['name'],
+    unit: m['unit'],
+    note: m['note'],
+    quantity: (m['qty'] as num).toDouble(),
+    price: (m['price'] as num).toDouble(),
+  );
   double get total => cents / 100;
 }
 
@@ -83,8 +108,6 @@ class QuoteSnapshot {
     required this.validity,
     required this.lines,
     required this.date,
-    required this.sumSources,
-    this.manualOnly = false,
     this.clientDocument = '',
     this.clientEmail = '',
     this.clientAddress = '',
@@ -100,49 +123,50 @@ class QuoteSnapshot {
       clientNotes;
   final DateTime date;
   final List<QuoteLine> lines;
-  final bool sumSources, manualOnly;
   double get total => lines.fold<int>(0, (n, l) => n + l.cents) / 100;
   int get pending => lines.where((l) => l.pending || l.price == 0).length;
 }
 
 class QuoteController extends ChangeNotifier {
-  List<MaterialInput> _dimensioner = [], _qdc = [];
-  final Map<String, QuoteEdit> _edits = {};
-  final Set<String> _excluded = {};
-  final Map<String, QuoteLine> _manual = {};
+  final Map<String, QuoteLine> _items = {};
   int _serial = 0;
-  bool sumSources = false;
-  bool manualOnly = false;
-
-  void setManualOnly(bool value) {
-    manualOnly = value;
-    notifyListeners();
+  QuoteController();
+  QuoteController.fromJson(Map<String, dynamic> m) {
+    client = m['client'];
+    clientPhone = m['phone'];
+    clientAddress = m['address'];
+    clientDocument = m['document'];
+    clientCity = m['city'];
+    clientNotes = m['clientNotes'];
+    clientEmail = m['email'];
+    project = m['project'];
+    company = m['company'];
+    contact = m['contact'];
+    validity = m['validity'];
+    notes = m['notes'];
+    _serial = m['serial'];
+    for (final row in m['items'] as List) {
+      final line = QuoteLine.fromJson(row);
+      _items[line.id] = line;
+    }
   }
-
-  bool get hasWallbox => _manual.containsKey('wallbox-service');
-
-  void includeWallbox(String model) {
-    // Reopening the estimate must preserve price, quantity and edits.
-    _manual.putIfAbsent(
-      'wallbox-service',
-      () => QuoteLine(
-        id: 'wallbox-service',
-        name: 'Instalação de Wallbox',
-        unit: 'serv.',
-        quantity: 1,
-        price: 0,
-        note: [
-          if (model.trim().isNotEmpty) model.trim(),
-          'Escopo e execução sujeitos à avaliação técnica.',
-        ].join(' • '),
-        manual: true,
-      ),
-    );
-    setManualOnly(true);
-  }
-
-  int conductorsPerRun = 3;
-  String project = 'Minha instalação',
+  Map<String, dynamic> toJson() => {
+    'client': client,
+    'phone': clientPhone,
+    'address': clientAddress,
+    'document': clientDocument,
+    'city': clientCity,
+    'clientNotes': clientNotes,
+    'email': clientEmail,
+    'project': project,
+    'company': company,
+    'contact': contact,
+    'validity': validity,
+    'notes': notes,
+    'serial': _serial,
+    'items': lines.map((v) => v.toJson()).toList(),
+  };
+  String project = '',
       client = '',
       company = 'MS Elétrica & Tech',
       contact = '';
@@ -152,10 +176,8 @@ class QuoteController extends ChangeNotifier {
       clientAddress = '',
       clientCity = '';
   String clientNotes = '';
-  String notes =
-      'Preços estimados. Confirmar especificações, quantitativos e condições de execução.';
-  String validity = 'A combinar';
-  bool get hasExcluded => _excluded.isNotEmpty;
+  String notes = '';
+  String validity = '';
 
   void updateClient({
     String? name,
@@ -176,81 +198,21 @@ class QuoteController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void synchronize(
-    List<MaterialInput> dimensioner,
-    List<MaterialInput> qdc, {
-    bool notify = true,
-  }) {
-    _dimensioner = List.of(dimensioner);
-    _qdc = List.of(qdc);
-    if (notify) notifyListeners();
-  }
+  List<QuoteLine> get lines => List.unmodifiable(_items.values);
+  double get total =>
+      _items.values.fold<int>(0, (n, line) => n + line.cents) / 100;
+  void changed() => notifyListeners();
 
-  List<QuoteLine> get lines {
-    if (manualOnly) return _manual.values.toList();
-    final all = <String, MaterialInput>{};
-    final a = <String, double>{}, b = <String, double>{};
-    final notesById = <String, Set<String>>{};
-    for (final pair in [(_dimensioner, a), (_qdc, b)]) {
-      for (final item in pair.$1) {
-        all.putIfAbsent(item.id, () => item);
-        pair.$2.update(
-          item.id,
-          (v) => v + item.quantity,
-          ifAbsent: () => item.quantity,
-        );
-        if (item.note.isNotEmpty) (notesById[item.id] ??= {}).add(item.note);
-      }
-    }
-    final result = <QuoteLine>[];
-    for (final entry in all.entries) {
-      final id = entry.key, base = entry.value, edit = _edits[id];
-      if (_excluded.contains(id)) continue;
-      final fromA = a[id] ?? 0, fromB = b[id] ?? 0;
-      final suggested = sumSources || base.additive
-          ? fromA + fromB
-          : math.max(fromA, fromB);
-      result.add(
-        QuoteLine(
-          id: id,
-          name: edit?.name ?? base.name,
-          unit: edit?.unit ?? base.unit,
-          quantity: edit?.quantity ?? suggested,
-          price: edit?.price ?? base.price,
-          note: edit?.note ?? (notesById[id] ?? {}).join(' • '),
-          dimensioner: fromA,
-          qdc: fromB,
-          automaticQuantity: suggested,
-          overridden: edit?.quantity != null,
-          pending:
-              (edit?.quantity ?? suggested) == 0 ||
-              edit?.quantity == null &&
-                  [
-                    ..._dimensioner,
-                    ..._qdc,
-                  ].any((m) => m.id == id && m.pending),
-        ),
-      );
-    }
-    result.addAll(_manual.values);
-    return result;
-  }
-
-  double get total => lines.fold<int>(0, (n, l) => n + l.cents) / 100;
   void edit(QuoteLine item, QuoteEdit edit) {
-    if (item.manual) {
-      _manual[item.id] = QuoteLine(
-        id: item.id,
-        name: edit.name,
-        unit: edit.unit,
-        quantity: edit.quantity ?? item.quantity,
-        price: edit.price,
-        note: edit.note,
-        manual: true,
-      );
-    } else {
-      _edits[item.id] = edit;
-    }
+    if (!_items.containsKey(item.id)) return;
+    _items[item.id] = QuoteLine(
+      id: item.id,
+      name: edit.name,
+      unit: edit.unit,
+      price: edit.price,
+      quantity: edit.quantity ?? item.quantity,
+      note: edit.note,
+    );
     notifyListeners();
   }
 
@@ -262,61 +224,29 @@ class QuoteController extends ChangeNotifier {
     String note = '',
   }) {
     final id = 'manual-${_serial++}';
-    _manual[id] = QuoteLine(
+    _items[id] = QuoteLine(
       id: id,
       name: name,
       unit: unit,
       quantity: quantity,
       price: price,
       note: note,
-      manual: true,
     );
     notifyListeners();
   }
 
   void remove(QuoteLine line) {
-    if (line.manual) {
-      _manual.remove(line.id);
-    } else {
-      _excluded.add(line.id);
-    }
+    _items.remove(line.id);
     notifyListeners();
   }
 
-  void restoreExcluded() {
-    _excluded.clear();
-    notifyListeners();
-  }
-
-  /// Clears quote items and customizations while preserving the client
-  /// profile, so a new material list can still be exported for the same job.
   void clearAll() {
-    if (manualOnly) {
-      _manual.clear();
-      notifyListeners();
-      return;
-    }
-    _excluded.addAll([
-      ..._dimensioner.map((item) => item.id),
-      ..._qdc.map((item) => item.id),
-    ]);
-    _edits.clear();
-    _manual.clear();
-    notifyListeners();
-  }
-
-  void resetLine(QuoteLine line) {
-    _edits.remove(line.id);
-    notifyListeners();
-  }
-
-  void setSumSources(bool value) {
-    sumSources = value;
+    _items.clear();
     notifyListeners();
   }
 
   QuoteSnapshot snapshot() => QuoteSnapshot(
-    project: project,
+    project: project.trim().isEmpty ? 'Orçamento de serviços' : project,
     client: client,
     company: company,
     contact: contact,
@@ -327,10 +257,8 @@ class QuoteController extends ChangeNotifier {
     clientCity: clientCity,
     clientNotes: clientNotes,
     notes: notes,
-    validity: validity,
+    validity: validity.trim().isEmpty ? 'A combinar' : validity,
     lines: List.unmodifiable(lines),
     date: DateTime.now(),
-    sumSources: sumSources,
-    manualOnly: manualOnly,
   );
 }

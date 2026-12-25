@@ -9,12 +9,10 @@ class QdcPart {
     required this.category,
     required this.description,
     required this.unit,
-    required this.defaultPrice,
     required this.icon,
     required this.color,
   });
   final String id, name, category, description, unit;
-  final double defaultPrice;
   final IconData icon;
   final Color color;
 }

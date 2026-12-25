@@ -56,6 +56,37 @@ enum Input {
 }
 
 class Inspection {
+  Inspection();
+  Map<String, dynamic> toJson() => {
+    'model': model,
+    'vehicle': vehicle,
+    'uc': uc,
+    'technician': technician,
+    'notes': notes,
+    'reference': reference,
+    'section': section,
+    'protocol': protocol,
+    'three': three,
+    'fields': {for (final k in fields.keys) k.name: fields[k]},
+    'checks': {for (var i = 0; i < items.length; i++) items[i]: checks[i].name},
+  };
+  Inspection.fromJson(Map<String, dynamic> data) {
+    model = data['model'];
+    vehicle = data['vehicle'];
+    uc = data['uc'];
+    technician = data['technician'];
+    notes = data['notes'];
+    reference = data['reference'];
+    section = data['section'];
+    protocol = data['protocol'];
+    three = data['three'];
+    for (final k in Input.values) {
+      fields[k] = data['fields'][k.name] ?? '';
+    }
+    for (var i = 0; i < items.length; i++) {
+      checks[i] = CheckState.values.byName(data['checks'][items[i]] ?? 'open');
+    }
+  }
   String model = '',
       vehicle = '',
       uc = '',

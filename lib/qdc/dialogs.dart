@@ -112,7 +112,7 @@ Future<void> configurePart(
                             'IDR 4P: até três fases + neutro. Rede bifásica com neutro pode exigir 4P. '
                             'Não confunda número de fases com polos.'
                       : 'Confira corrente, passo dos módulos e compatibilidade dos bornes. '
-                            'A escolha aqui altera a ilustração e o orçamento, não dimensiona a proteção.',
+                            'A escolha altera a ilustração. Valide a proteção no projeto.',
                   style: const TextStyle(fontSize: 12),
                 ),
               ],
@@ -223,7 +223,7 @@ Future<void> editWireDetails(
               const SizedBox(height: 10),
               const Text(
                 'Sem escala: pixels não viram metros. Informe a metragem medida. '
-                'Zero deixa o cabo como pendência no orçamento. A seção não é calculada pelo editor.',
+                'Zero indica metragem pendente. A seção não é calculada pelo editor.',
                 style: TextStyle(fontSize: 12),
               ),
             ],

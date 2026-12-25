@@ -59,40 +59,34 @@ void main() {
     expect(w.demand, isNull);
     expect(w.drop, isNull);
   });
-  test('Orçar duas vezes preserva edição e não duplica o serviço', () {
+  test('A ficha de Wallbox não insere serviço no orçamento', () {
     final q = QuoteController();
-    q.synchronize([
-      const MaterialInput(
-        id: 'a',
-        name: 'Exemplo',
-        unit: 'un',
-        quantity: 3,
-        price: 100,
-      ),
-    ], []);
-    q.includeWallbox('Estação de teste');
+    final visit = fixture();
+    expect(visit.model, isNotEmpty);
+    expect(q.lines, isEmpty);
+    q.addManual(name: 'Instalação', unit: 'un', quantity: 1, price: 0);
     expect(q.snapshot().pending, 1);
     q.edit(
       q.lines.single,
       const QuoteEdit(name: 'Serviço', unit: 'un', price: 123.45, note: ''),
     );
-    q.includeWallbox('Estação de teste');
-    expect(q.snapshot().lines, hasLength(1));
     expect(q.total, 123.45);
-    q.setManualOnly(false);
-    expect(q.total, 423.45);
-    q.setManualOnly(true);
+    expect(q.snapshot().pending, 0);
     q.clearAll();
     expect(q.lines, isEmpty);
-    q.setManualOnly(false);
-    expect(q.lines.single.name, 'Exemplo');
     q.dispose();
   });
   test('Produz a ficha e a proposta em arquivos separados', () async {
     final q = QuoteController()
       ..client = 'Demonstração'
       ..project = 'Recarga • teste'
-      ..includeWallbox('Modelo de teste');
+      ..addManual(
+        name: 'Instalação de Wallbox',
+        unit: 'serv.',
+        quantity: 1,
+        price: 0,
+        note: 'Modelo de teste',
+      );
     final w = fixture()..notes = 'Simulação para testes. Sem validade técnica.';
     w.checks.first = CheckState.fix;
     final dir = Directory('output/pdf')..createSync(recursive: true);
@@ -132,12 +126,7 @@ void main() {
       expect(find.text('Revisão necessária'), findsOneWidget);
       await tapKey('wb-quote');
       expect(find.byKey(const ValueKey('budget-total')), findsOneWidget);
-      expect(
-        tester
-            .widget<SwitchListTile>(find.byKey(const ValueKey('manual-only')))
-            .value,
-        isTrue,
-      );
+      expect(find.text('Nenhum item no orçamento.'), findsOneWidget);
       await tapKey('wallbox');
       expect(find.text('Wallbox de teste'), findsOneWidget);
       expect(find.text('Revisão necessária'), findsOneWidget);

@@ -74,7 +74,7 @@ Future<void> screenshot(WidgetTester t, GlobalKey key, String name) =>
 
 void main() {
   testWidgets(
-    'edit endpoints from wire list, preserve route and sync budget, undo restores',
+    'edit endpoints from wire list, preserve route and keep budget independent, undo restores',
     (t) async {
       await mobile(t);
       await t.pumpWidget(
@@ -119,10 +119,7 @@ void main() {
       await t.tap(find.widgetWithText(Tab, 'Orçamento'));
       await t.pumpAndSettle();
       final c = t.widget<BudgetPage>(find.byType(BudgetPage)).controller;
-      expect(
-        c.lines.any((l) => l.id.startsWith('cabo-') && l.qdc == 2.75),
-        isTrue,
-      );
+      expect(c.lines, isEmpty);
       d.undo();
       await t.pumpAndSettle();
       expect(d.wire(old.id)!.from, old.from);

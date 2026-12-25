@@ -6,9 +6,6 @@ import 'package:eletro_dimensiona/client/page.dart';
 import 'package:eletro_dimensiona/main.dart';
 import 'package:eletro_dimensiona/qdc/models.dart';
 
-MaterialInput source(String id) =>
-    MaterialInput(id: id, name: id, unit: 'un.', quantity: 1, price: 10);
-
 void main() {
   test('QDC and budget clear operations preserve undo and client data', () {
     final design = QdcDesign()..seed(['Luz']);
@@ -22,9 +19,7 @@ void main() {
     expect(design.devices.length, deviceCount);
     expect(design.wires.length, wireCount);
 
-    final quote = QuoteController()
-      ..contact = '(11) 3333-2222'
-      ..synchronize([source('dimensioner')], [source('qdc')], notify: false);
+    final quote = QuoteController()..contact = '(11) 3333-2222';
     addTearDown(quote.dispose);
     quote.updateClient(
       name: 'Maria da Silva',
@@ -46,11 +41,6 @@ void main() {
     expect(quote.clientAddress, 'Rua A, 10');
     expect(quote.clientCity, 'São Paulo / SP');
     expect(quote.clientNotes, 'Falar à tarde.');
-    quote.restoreExcluded();
-    expect(
-      quote.lines.map((line) => line.id),
-      containsAll(['dimensioner', 'qdc']),
-    );
   });
 
   testWidgets('client fields become part of the quote snapshot', (
@@ -62,9 +52,11 @@ void main() {
       const EletroDimensionaApp(splashDuration: Duration.zero),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(Tab, 'Cliente'));
+    await tester.tap(find.widgetWithText(Tab, 'Clientes'));
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byKey(const ValueKey('new-client')));
+    await tester.pumpAndSettle();
     Future<void> fill(String label, String value) async {
       final field = find.byKey(ValueKey('client-field-$label'));
       await tester.ensureVisible(field);
@@ -78,7 +70,9 @@ void main() {
     await fill('Rua, número, bairro e complemento', 'Rua B, 25 - Centro');
     await fill('Cidade / UF', 'Campinas / SP');
     await fill('Observações sobre o cliente ou a obra', 'Agendar pela manhã.');
-    final quote = tester.widget<ClientPage>(find.byType(ClientPage)).quote;
+    await tester.tap(find.byKey(const ValueKey('client-save')));
+    await tester.pumpAndSettle();
+    final quote = tester.widget<ClientPage>(find.byType(ClientPage)).book.quote;
     final snapshot = quote.snapshot();
     expect(snapshot.client, 'João da Silva');
     expect(snapshot.clientDocument, '111.222.333-44');
@@ -153,12 +147,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Apagar itens').last);
     await tester.pumpAndSettle();
-    expect(
-      find.text(
-        'Nenhum item no orçamento. Inclua peças no QDC ou adicione itens manuais.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('Nenhum item no orçamento.'), findsOneWidget);
     expect(
       tester
           .widget<TextButton>(find.byKey(const ValueKey('clear-budget')))

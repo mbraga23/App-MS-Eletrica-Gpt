@@ -3,6 +3,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:eletro_dimensiona/main.dart';
 
 void main() {
+  test('A tensão disponível depende da rede e das fases escolhidas', () {
+    expect(supplyVoltages('127/220 V', 1), [127]);
+    expect(supplyVoltages('127/220 V', 2), [127, 220]);
+    expect(supplyVoltages('220/380 V', 1), [220]);
+    expect(supplyVoltages('220/380 V', 3), [220, 380]);
+    expect(supplyVoltages('220/380 V', 3).contains(127), isFalse);
+    expect(supplyVoltages('Outra rede', 2), isEmpty);
+    expect(parseFiniteElectricalNumber('1e300'), isNull);
+  });
+
+  test('Sem indicação de alimentador fora da tabela disponível', () {
+    expect(feederForDemand(10), isNotNull);
+    expect(feederForDemand(100000), isNull);
+    expect(feederForDemand(double.infinity), isNull);
+    expect(feederForDemand(double.nan), isNull);
+    expect(feederForDemand(-1), isNull);
+  });
   test('enforces Ib ≤ In ≤ Iz corrected and the commercial floors', () {
     const shower = LoadItem(
       type: LoadType.tue,

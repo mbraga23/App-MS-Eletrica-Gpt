@@ -11,23 +11,8 @@ import 'package:eletro_dimensiona/catalog.dart';
 import 'package:eletro_dimensiona/main.dart';
 import 'package:eletro_dimensiona/qdc/editor.dart';
 
-MaterialInput material(
-  String id,
-  double n, {
-  bool cable = false,
-  bool pending = false,
-}) => MaterialInput(
-  id: id,
-  name: id,
-  unit: cable ? 'm' : 'un.',
-  quantity: n,
-  price: 10,
-  additive: cable,
-  pending: pending,
-);
-
 void main() {
-  testWidgets('preview actual five-tab app', (tester) async {
+  testWidgets('preview actual six-tab app', (tester) async {
     if (!const bool.fromEnvironment('QDC_PREVIEW')) return;
     await tester.runAsync(() async {
       final font = File('C:/Windows/Fonts/arial.ttf');
@@ -55,7 +40,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    for (final tab in ['QDC', 'Cliente', 'Orçamento']) {
+    for (final tab in ['QDC', 'Clientes', 'Orçamento']) {
       await tester.tap(find.widgetWithText(Tab, tab));
       await tester.pumpAndSettle();
       await tester.runAsync(() async {
@@ -68,7 +53,7 @@ void main() {
         File(
           '${dir.path}/${tab == 'QDC'
               ? 'qdc-1.4'
-              : tab == 'Cliente'
+              : tab == 'Clientes'
               ? 'cliente-1.4'
               : 'orcamento-1.4'}.png',
         ).writeAsBytesSync(data!.buffer.asUint8List());
@@ -78,113 +63,71 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  test('Somente itens lançados e arredondamento em centavos', () {
+    final q = QuoteController();
+    addTearDown(q.dispose);
+    expect(q.lines, isEmpty);
+    q.addManual(name: 'Cabo', unit: 'm', quantity: 1.005, price: 1);
+    expect(q.total, 1.01);
+    q.addManual(name: 'Serviço', unit: 'h', quantity: 2.5, price: 70.15);
+    expect(q.total, 176.39);
+    q.remove(q.lines.first);
+    expect(q.total, 175.38);
+    expect(money(1234.56), 'R\$ 1.234,56');
+    expect(quantityPt(1.005), '1,005');
+  });
   test(
-    'budget synchronizes without duplication, preserves edits/exclusions, decimal totals',
+    'Rejeita preços inválidos sem transformar erro de digitação em preço',
     () {
-      final c = QuoteController();
-      addTearDown(c.dispose);
-      final a = [material('dj', 3), material('cabo', 12.5, cable: true)];
-      final b = [material('dj', 2), material('cabo', 2.25, cable: true)];
-      c.synchronize(a, b);
-      c.synchronize(a, b);
-      expect(c.lines.first.quantity, 3);
-      expect(c.lines.last.quantity, 14.75);
-      c.edit(
-        c.lines.first,
-        const QuoteEdit(
-          name: 'Disjuntor personalizado',
-          unit: 'un.',
-          price: 23.45,
-          quantity: 7.5,
-          note: 'Minha observação',
-        ),
-      );
-      c.synchronize([material('dj', 5)], b);
-      expect(c.lines.first.quantity, 7.5);
-      expect(c.lines.first.price, 23.45);
-      c.remove(c.lines.first);
-      c.synchronize(a, b);
-      expect(c.lines.any((l) => l.id == 'dj'), isFalse);
-      c.restoreExcluded();
-      expect(c.lines.first.name, 'Disjuntor personalizado');
-      c.resetLine(c.lines.first);
-      expect(c.lines.first.quantity, 3);
-      c.setSumSources(true);
-      expect(c.lines.first.quantity, 5);
-      c.addManual(name: 'Mão de obra', unit: 'h', quantity: 2.5, price: 70.15);
-      c.synchronize([], []);
-      expect(c.lines.length, 1);
-      expect(c.total, 175.38);
+      for (final s in [
+        '1.2.3,00',
+        '1.2345',
+        '1 2',
+        '-20',
+        '1e3',
+        'Infinity',
+        'NaN',
+        '0xA',
+      ]) {
+        expect(parseDecimal(s), isNull);
+      }
       expect(parseDecimal('1.234,56'), 1234.56);
-      expect(parseDecimal('-2'), isNull);
-      expect(parseDecimal('NaN'), isNull);
-      expect(parseDecimal('Infinity'), isNull);
-      expect(money(1234.56), 'R\$ 1.234,56');
+      expect(parseDecimal('12.50'), 12.5);
+      expect(parseDecimal('0,015', decimals: 3), .015);
     },
   );
+  testWidgets('Seis abas e orçamento independente do QDC', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(430, 950));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      const EletroDimensionaApp(splashDuration: Duration.zero),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<TabBar>(find.byType(TabBar)).tabs.length, 6);
+    Future<void> change(String name) async {
+      await tester.tap(find.widgetWithText(Tab, name));
+      await tester.pumpAndSettle();
+    }
 
-  test(
-    'unmeasured panel cable stays pending when combined with circuit cable',
-    () {
-      final c = QuoteController();
-      addTearDown(c.dispose);
-      c.synchronize(
-        [material('cabo', 30, cable: true)],
-        [material('cabo', 0, cable: true, pending: true)],
-      );
-      expect(c.lines.single.quantity, 30);
-      expect(c.lines.single.pending, isTrue);
-      c.synchronize(
-        [material('cabo', 30, cable: true)],
-        [material('cabo', 2.5, cable: true)],
-      );
-      expect(c.lines.single.quantity, 32.5);
-      expect(c.lines.single.pending, isFalse);
-    },
-  );
-
-  testWidgets(
-    'five adjacent tabs, automatic sources, live QDC removal and manual price preserved',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(430, 950));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(
-        const EletroDimensionaApp(splashDuration: Duration.zero),
-      );
-      await tester.pumpAndSettle();
-      expect(tester.widget<TabBar>(find.byType(TabBar)).tabs.length, 5);
-      await tester.tap(find.widgetWithText(Tab, 'Orçamento'));
-      await tester.pumpAndSettle();
-      final c = tester.widget<BudgetPage>(find.byType(BudgetPage)).controller;
-      expect(c.lines.any((l) => l.dimensioner > 0), isTrue);
-      expect(c.lines.any((l) => l.qdc > 0), isTrue);
-      final cable = c.lines.firstWhere((l) => l.id.startsWith('cabo-'));
-      c.edit(
-        cable,
-        QuoteEdit(
-          name: cable.name,
-          unit: 'm',
-          quantity: 22.5,
-          price: 8.4,
-          note: 'Edição mantida',
-        ),
-      );
-      await tester.pump();
-      await tester.tap(find.widgetWithText(Tab, 'QDC'));
-      await tester.pumpAndSettle();
-      final design = tester.widget<QdcEditor>(find.byType(QdcEditor)).design;
-      final inserted = design.add(catalogPart('barramento-fase-3p'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(Tab, 'Orçamento'));
-      await tester.pumpAndSettle();
-      expect(c.lines.any((l) => l.id == 'barramento-fase-3p'), isTrue);
-      expect(c.lines.firstWhere((l) => l.id == cable.id).quantity, 22.5);
-      design.removeDevice(inserted);
-      await tester.pumpAndSettle();
-      expect(c.lines.any((l) => l.id == 'barramento-fase-3p'), isFalse);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    await change('Orçamento');
+    final c = tester.widget<BudgetPage>(find.byType(BudgetPage)).controller;
+    expect(c.lines, isEmpty);
+    expect(find.text('Catálogo'), findsNothing);
+    c.addManual(name: 'Cabo', unit: 'm', quantity: 22.5, price: 8.4);
+    await tester.pumpAndSettle();
+    await change('QDC');
+    final design = tester.widget<QdcEditor>(find.byType(QdcEditor)).design;
+    final inserted = design.add(catalogPart('barramento-fase-3p'));
+    await tester.pumpAndSettle();
+    await change('Orçamento');
+    expect(c.lines.single.quantity, 22.5);
+    expect(c.total, 189);
+    c.clearAll();
+    design.removeDevice(inserted);
+    await tester.pumpAndSettle();
+    expect(c.lines, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('budget edit accepts decimal quantity and localized price', (
     tester,
@@ -196,14 +139,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: BudgetPage(
-            controller: c,
-            catalog: qdcCatalog,
-            onConductorsChanged: (_) {},
-            hasCalculation: true,
-          ),
-        ),
+        home: Scaffold(body: BudgetPage(controller: c)),
       ),
     );
     await tester.pumpAndSettle();

@@ -316,7 +316,7 @@ class _WireFormState extends State<WireForm> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'Zero mantém a metragem pendente no orçamento. A seção é uma escolha manual, não um dimensionamento automático.',
+                'Zero indica metragem pendente. A seção é uma escolha manual, não um dimensionamento automático.',
                 style: TextStyle(fontSize: 12),
               ),
               if (widget.wire != null)
@@ -358,7 +358,7 @@ class _WireFormState extends State<WireForm> {
               ),
               const SizedBox(height: 10),
               const Text(
-                'A alteração atualiza o desenho e o orçamento. Desfazer restaura a ligação anterior.',
+                'A alteração atualiza o desenho. Desfazer restaura a ligação anterior.',
                 style: TextStyle(fontSize: 12),
               ),
             ],
